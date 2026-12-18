@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAND HERO — Space Defender</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080d20;color:#fff;font-family:system-ui,Arial;text-align:center}
+main{max-width:850px;margin:auto;padding:18px}.game{position:relative;background:linear-gradient(#101b48,#090d20);border:1px solid #43588b;border-radius:16px;overflow:hidden}
+canvas{width:100%;display:block}.hud{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;font-weight:800;pointer-events:none}
+.overlay{position:absolute;inset:0;background:#080d20d9;display:grid;place-items:center;padding:16px}.panel{max-width:330px;background:#172344;border:1px solid #7189c5;border-radius:16px;padding:20px}
+button{border:0;border-radius:12px;padding:13px 18px;background:#315da3;color:white;font-weight:800;font-size:15px;cursor:pointer}
+video{width:180px;max-width:45%;border-radius:10px;transform:scaleX(-1);background:#111;aspect-ratio:4/3;object-fit:cover}
+.row{display:flex;gap:16px;align-items:center;justify-content:center;margin:14px auto}.muted{color:#bdc9e5;font-size:13px}h1{margin:8px 0;color:#7cecff}
+</style>
+</head>
+<body><main>
+<h1>🖐️ HAND HERO 🚀</h1><p class="muted">Move your hand to steer • Pinch thumb and index finger to fire</p>
+<div class="game">
+<canvas id="game" width="640" height="440"></canvas>
+<div class="hud"><span>SCORE: <b id="score">0</b></span><span>LEVEL: <b id="level">1</b></span><span>BEST: <b id="best">0</b></span></div>
+<div class="overlay" id="intro"><div class="panel"><div style="font-size:42px">🚀</div><h2>SPACE DEFENDER</h2><p class="muted">Enable your camera, show one hand, move left/right and pinch to shoot.</p><button id="start">ENABLE CAMERA & PLAY</button><p class="muted">Camera access is used for hand tracking in this browser.</p></div></div>
+<div class="overlay" id="end" hidden><div class="panel"><h2>GAME OVER</h2><p>Score: <b id="final">0</b></p><button id="again">PLAY AGAIN</button></div></div>
+</div>
+<div class="row"><video id="video" autoplay muted playsinline></video><div><b id="status">Camera is off</b><p id="hint" class="muted">Tap Enable Camera & Play to begin.</p><button id="pause" disabled>PAUSE</button> <button id="stop">STOP CAMERA</button></div></div>
+<p class="muted">Tip: use good lighting and keep your whole hand visible.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script>
+const $=id=>document.getElementById(id),c=$('game'),ctx=c.getContext('2d'),v=$('video');
+let stream=null,hands=null,active=false,paused=false,handX=.5,seen=false,pinching=false,score=0,level=1,rocks=[],lasers=[],spawn=0,last=0,best=+(localStorage.getItem('hhbest')||0),shotCooldown=0,raf=0;
+$('best').textContent=best;
+function draw(){
+ctx.fillStyle='#080d20';ctx.fillRect(0,0,640,440);
+for(let i=0;i<100;i++){ctx.fillStyle='#9bbcff';ctx.globalAlpha=.25+(i%4)*.13;ctx.fillRect((i*113)%640,(i*71+score*.8)%440,2,2)}ctx.globalAlpha=1;
+rocks.forEach(o=>{ctx.save();ctx.shadowBlur=16;ctx.shadowColor=o.star?'#ffe56a':'#ff4a91';ctx.fillStyle=o.star?'#ffe56a':'#d94d82';ctx.beginPath();ctx.arc(o.x,o.y,o.star?12:18,0,Math.PI*2);ctx.fill();ctx.restore()});
+lasers.forEach(s=>{ctx.fillStyle='#55f5ff';ctx.shadowColor='#55f5ff';ctx.shadowBlur=14;ctx.fillRect(s.x-3,s.y,6,18)});
+let x=seen?handX*640:320;ctx.save();ctx.translate(x,380);ctx.shadowBlur=22;ctx.shadowColor='#3ceaff';ctx.fillStyle='#3ceaff';ctx.beginPath();ctx.moveTo(0,-27);ctx.lineTo(25,20);ctx.lineTo(0,10);ctx.lineTo(-25,20);ctx.closePath();ctx.fill();ctx.restore();
+}
+function handResults(res){let lm=res.multiHandLandmarks&&res.multiHandLandmarks[0];if(!lm){seen=false;pinching=false;$('hint').textContent='Show one hand to the camera';return}seen=true;handX=1-lm[9].x;pinching=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y)<.055;$('hint').textContent=pinching?'Pinch detected — firing!':'Hand detected — move to steer!'}
+function finish(){active=false;best=Math.max(best,Math.floor(score));localStorage.setItem('hhbest',best);$('best').textContent=best;$('final').textContent=Math.floor(score);$('end').hidden=false;$('pause').disabled=true}
+function loop(t){raf=requestAnimationFrame(loop);if(!active||paused){draw();return}let dt=Math.min(35,t-(last||t));last=t;score+=dt*.012;level=1+Math.floor(score/150);$('score').textContent=Math.floor(score);$('level').textContent=level;spawn-=dt;shotCooldown-=dt;
+if(spawn<=0){rocks.push({x:25+Math.random()*590,y:-20,star:Math.random()<.35});spawn=Math.max(260,850-level*55)}
+if(pinching&&shotCooldown<=0){lasers.push({x:handX*640,y:345});shotCooldown=220}
+rocks.forEach(o=>o.y+=dt*(.15+level*.035));lasers.forEach(s=>s.y-=dt*.45);
+for(let i=rocks.length-1;i>=0;i--){let o=rocks[i];for(let j=lasers.length-1;j>=0;j--)if(!o.star&&Math.hypot(o.x-lasers[j].x,o.y-lasers[j].y)<25){rocks.splice(i,1);lasers.splice(j,1);score+=10;break}if(!rocks[i])continue;if(o.y>345&&o.y<410&&Math.abs(o.x-handX*640)<28){if(o.star){score+=25;rocks.splice(i,1)}else{finish();break}}if(o.y>470)rocks.splice(i,1)}
+lasers=lasers.filter(s=>s.y>-20);draw()}
+async function stop(){active=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;if(hands){await hands.close();hands=null}$('status').textContent='Camera is off';$('pause').disabled=true}
+async function start(){ $('start').disabled=true;$('status').textContent='Starting camera…';try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera unavailable. Open this HTTPS site in Chrome.');if(!window.Hands)throw Error('Hand tracking library did not load. Check your internet connection.');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false});v.srcObject=stream;await v.play();hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands/'+f});hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.65,minTrackingConfidence:.6});hands.onResults(handResults);active=true;paused=false;score=0;level=1;rocks=[];lasers=[];spawn=500;last=0;$('intro').hidden=true;$('end').hidden=true;$('status').textContent='Camera active';$('pause').disabled=false;$('pause').textContent='PAUSE';const scan=async()=>{if(!stream||!hands)return;if(active&&!paused&&v.readyState>=2)try{await hands.send({image:v})}catch(e){}if(stream)setTimeout(scan,65)};scan();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}catch(e){$('status').textContent='Could not start';$('hint').textContent=e.message;await stop();$('start').disabled=false}}
+$('start').onclick=start;$('again').onclick=async()=>{await stop();$('start').disabled=false;$('intro').hidden=false;$('end').hidden=true};$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'RESUME':'PAUSE'};$('stop').onclick=async()=>{await stop();$('intro').hidden=false;$('end').hidden=true;$('start').disabled=false};draw();
+</script></body></html>
